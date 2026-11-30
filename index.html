@@ -1617,6 +1617,31 @@ function importDecPlans(){
   save(); render();
   toast(`已导入 ${added} 项到 2026 年 12 月看板 ✓`);
 }
+// 首次加载自动导入一次（幂等，不会重复）
+function autoImportDecPlans(){
+  if(localStorage.getItem('dec_auto_imported')==='1') return;
+  const target='2026-12';
+  const arr=(ym===target)? data.slice() : load(target);
+  const have=new Set(arr.map(t=>t.sourceId).filter(Boolean));
+  const added=[];
+  DEC_PLAN_IMPORT.forEach(p=>{
+    if(have.has(p.sourceId)) return;
+    const t={id:uid(), sourceId:p.sourceId, cat:p.cat, title:p.title, priority:p.priority,
+      due:p.due||'', done:false, status:'未开始',
+      subtasks:(p.subtasks||[]).map(s=>({id:uid(), text:s, done:false, due:''}))};
+    arr.push(t); added.push(t);
+  });
+  if(!added.length){ localStorage.setItem('dec_auto_imported','1'); return; }
+  if(ym===target){
+    data=arr; taskKnown[target]=new Set(arr.map(t=>String(t.id)));
+    ensureVisibleCats(); save(); render();
+  }else{
+    localStorage.setItem(storeKey(target), JSON.stringify(arr));
+    added.forEach(t=>pushTaskToCloud(t, target));
+  }
+  localStorage.setItem('dec_auto_imported','1');
+  toast(`已自动导入谢超俊 12 月计划 ${added.length} 项到 12 月看板 ✓`);
+}
 function carryNoteHtml(){
   if(!carryInfo.added && !carryInfo.leftBehind) return '';
   const lb=carryInfo.leftByMonth||{};
@@ -4566,6 +4591,7 @@ function bootApp(){
   if(carryOverInto(ym)) save();
   ensureVisibleCats();
   initAddModal(); render(); initCloud();
+  autoImportDecPlans();
   const so=$('#signOutLink');
   if(so){ so.style.display = (sb && !cloudOff)? 'inline' : 'none';
     so.onclick=async ()=>{ try{ await sb.auth.signOut(); }catch(e){} location.reload(); }; }
