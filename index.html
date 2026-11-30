@@ -1619,10 +1619,13 @@ function importDecPlans(){
 }
 // 首次加载自动导入一次（幂等，不会重复）
 function autoImportDecPlans(){
-  if(localStorage.getItem('dec_auto_imported')==='1') return;
   const target='2026-12';
   const arr=(ym===target)? data.slice() : load(target);
   const have=new Set(arr.map(t=>t.sourceId).filter(Boolean));
+  const allIn=DEC_PLAN_IMPORT.every(p=>have.has(p.sourceId));
+  if(allIn){ localStorage.setItem('dec_auto_imported','1'); return; }
+  // 已经导入过（用户可能手动删了几条）→ 不再自动补回
+  if(localStorage.getItem('dec_auto_imported')==='1' && have.size>0) return;
   const added=[];
   DEC_PLAN_IMPORT.forEach(p=>{
     if(have.has(p.sourceId)) return;
@@ -1638,6 +1641,7 @@ function autoImportDecPlans(){
   }else{
     localStorage.setItem(storeKey(target), JSON.stringify(arr));
     added.forEach(t=>pushTaskToCloud(t, target));
+    render();   // 刷新导入提示（此时已全部导入，提示会消失）
   }
   localStorage.setItem('dec_auto_imported','1');
   toast(`已自动导入谢超俊 12 月计划 ${added.length} 项到 12 月看板 ✓`);
@@ -1758,7 +1762,7 @@ async function syncKb(){
   }catch(e){ return false; }
 }
 async function initCloud(){
-  if(!sb || cloudOff){ setBadge('off'); return; }
+  if(!sb || cloudOff){ setBadge('off'); autoImportDecPlans(); return; }
   setBadge('load');
   try{
     const [tr, tp] = await Promise.all([ sb.from('tasks').select('*'), sb.from('templates').select('*') ]);
@@ -1865,8 +1869,9 @@ async function initCloud(){
       if(!plist.length) syncPlans();
       if(!kbs.length) syncKb();
     }
+    autoImportDecPlans();   // 云端数据就绪后再导入，避免被覆盖
     setBadge('ok');
-  }catch(e){ setBadge('off'); }
+  }catch(e){ setBadge('off'); autoImportDecPlans(); }
 }
 
 function stats(){
@@ -4591,7 +4596,6 @@ function bootApp(){
   if(carryOverInto(ym)) save();
   ensureVisibleCats();
   initAddModal(); render(); initCloud();
-  autoImportDecPlans();
   const so=$('#signOutLink');
   if(so){ so.style.display = (sb && !cloudOff)? 'inline' : 'none';
     so.onclick=async ()=>{ try{ await sb.auth.signOut(); }catch(e){} location.reload(); }; }
