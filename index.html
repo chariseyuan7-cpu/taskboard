@@ -293,6 +293,12 @@
   .carry-note .cn-x:hover{color:var(--accent)}
   .carry-tag{font-size:11px; font-weight:600; color:#2f83d6; background:rgba(78,161,245,.14);
     border-radius:20px; padding:2px 9px; white-space:nowrap}
+  .plan-import-note{display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    background:rgba(255,122,89,.10); border:1px solid rgba(255,122,89,.4); border-radius:11px;
+    padding:10px 13px; margin-bottom:12px; font-size:12.5px; color:var(--fg); line-height:1.6}
+  .plan-import-note .pi-tx{flex:1; min-width:220px}
+  .plan-import-note b{color:var(--accent)}
+  .plan-import-note .pi-x{border:none; background:none; color:var(--muted); cursor:pointer; font-size:14px}
   .subtask{margin-top:9px; padding:10px; background:rgba(47,61,85,.05); border-radius:9px;
     display:flex; flex-direction:column; gap:8px}
   .sub-head{display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--muted)}
@@ -997,6 +1003,7 @@
 
   <div class="cat-strip" id="catStrip"></div>
 
+  <div id="planImport"></div>
   <div id="carryNote" style="display:none"></div>
   <div id="detail"></div>
   </section><!-- /view-tasks -->
@@ -1391,6 +1398,41 @@ const $$ = s=>Array.from(document.querySelectorAll(s));
 const storeKey = y=>`taskboard_${y}`;
 const uid = ()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
+// 谢超俊 · 2026 年 12 月度计划（来源：团队月度计划看板 /api/monthly-plans）
+const DEC_PLAN_IMPORT=[
+  {sourceId:'dec2026-1', cat:'partner', title:'WEEK 1｜ES/NL/IT Coupon 网站激活与建联', priority:'mid', due:'2026-12-07',
+   subtasks:[
+     '挖掘已合作 Coupon 网站的其他国家站点，完成 ≥3 家拓展沟通',
+     '建联 Cupon ES、Cuponation ES/IT',
+     'Savoo DE/FR 争取 CPS-only 合作',
+     'Mydealz 争取 CPS-only 或 CPS+固定费，获取报价与曝光资源',
+     '推进 Spy Deals、Shopclever、TopCashback FR、Picodi、Weward 上线',
+     'Trovaprezzi Coupon：圣诞优惠码（最高12% OFF）上架',
+     'Algorithmedia：替换为正确国家站点链接并更新 Coupon',
+     '存量 Coupon 伙伴二次激活与转化优化'
+   ]},
+  {sourceId:'dec2026-2', cat:'partner', title:'月度审单 + 报销', priority:'mid', due:'2026-12-18',
+   subtasks:['11 月订单审单','订单路径审查与 reverse','按站点检查 CSS 是否投放品牌词','10 月月度报销']},
+  {sourceId:'dec2026-3', cat:'content', title:'Week 2｜Contents 类型拓展', priority:'mid', due:'2026-12-11',
+   subtasks:['筛选 6 家法国 Gift Guide','筛选 6 家 Content Publisher（Gift / Lifestyle / Family / Fashion）',
+     '完成优质 Gift Guide 与 Publisher 第一轮建联','汇总 12 家目标 Publisher 资源名单',
+     '创建 contents 合作 media kits']},
+  {sourceId:'dec2026-4', cat:'partner', title:'WEEK 3｜Sub Network 维护', priority:'mid', due:'2026-12-18',
+   subtasks:['拉取近 90 天数据做 Sub Network 资源分层（A/B/C）','A 类历史出单伙伴重新激活',
+     'B 类有点击无订单资源做转化优化','C 类无推广资源激活',
+     '输出激活结果报告与后续维护名单','制作 Sub Network 推广 package']},
+  {sourceId:'dec2026-5', cat:'app', title:'Week 4｜APP Affiliate 合作拓展', priority:'mid', due:'2026-12-25',
+   subtasks:['调研 APP Affiliate 渠道与潜在 Publisher 类型','筛选 5–8 家潜在 APP 推广资源',
+     '完成重点资源第一轮建联','评估 1–2 家可测试合作的 Publisher',
+     '汇总资源优先级、国家覆盖及商务条件']},
+  {sourceId:'dec2026-6', cat:'creator', title:'12 月红人合作', priority:'mid', due:'2026-12-31',
+   subtasks:['Instagram：DE / ES / IT / NL 每周重点开发一个国家',
+     'Instagram：每个国家建联 20 位','Pinterest：DE / FR 建联 20 位',
+     '确认 5 位红人合作（Instagram 3–4 + Pinterest 2）']},
+  {sourceId:'dec2026-7', cat:'report', title:'年度总结 + OGSM', priority:'mid', due:'2026-12-31',
+   subtasks:['完成年度总结报告','输出 2027 年度 OGSM']}
+];
+
 let ym = new Date().toISOString().slice(0,7);      // 当前查看月份 YYYY-MM
 let data = load(ym);
 const taskKnown = {};                              // 每月「本机见过的任务 id」，用于安全删除
@@ -1541,6 +1583,39 @@ function propagateDone(t, done){
       x.status= done? '已完成' : (x.status==='已完成'? '未开始' : x.status); ch=true; } });
     if(ch){ tbWriteMonth(m, arr); arr.filter(x=>x.fromId===t.id).forEach(x=>pushTaskToCloud(x, m)); }
   });
+}
+// 谢超俊 12 月计划：导入提示 & 导入动作
+function planImportHtml(){
+  if(localStorage.getItem('dec_import_dismissed')==='1') return '';
+  let dec=[]; try{ dec=JSON.parse(localStorage.getItem(storeKey('2026-12'))||'[]'); }catch(e){}
+  const imported=new Set((Array.isArray(dec)?dec:[]).map(t=>t.sourceId).filter(Boolean));
+  if(ym==='2026-12') data.forEach(t=>{ if(t.sourceId) imported.add(t.sourceId); });
+  const left=DEC_PLAN_IMPORT.filter(p=>!imported.has(p.sourceId));
+  if(!left.length) return '';
+  const subN=left.reduce((n,p)=>n+(p.subtasks||[]).length,0);
+  return `<div class="plan-import-note">
+    <span class="pi-tx">📥 检测到「谢超俊 · 2026 年 12 月」计划：<b>${left.length}</b> 项任务、<b>${subN}</b> 个子任务，可一键导入 12 月看板并自动分类。</span>
+    <button class="btn primary" id="planImportBtn">导入到 12 月看板</button>
+    <button class="pi-x" id="planImportX" title="以后再说">✕</button>
+  </div>`;
+}
+function importDecPlans(){
+  const target='2026-12';
+  const arr=(ym===target)? data.slice() : load(target);
+  const have=new Set(arr.map(t=>t.sourceId).filter(Boolean));
+  let added=0;
+  DEC_PLAN_IMPORT.forEach(p=>{
+    if(have.has(p.sourceId)) return;
+    arr.push({id:uid(), sourceId:p.sourceId, cat:p.cat, title:p.title, priority:p.priority,
+      due:p.due||'', done:false, status:'未开始',
+      subtasks:(p.subtasks||[]).map(s=>({id:uid(), text:s, done:false, due:''}))});
+    added++;
+  });
+  ym=target; history=[]; data=arr;
+  taskKnown[target]=new Set(arr.map(t=>String(t.id)));
+  carryNoteHidden=false; ensureVisibleCats();
+  save(); render();
+  toast(`已导入 ${added} 项到 2026 年 12 月看板 ✓`);
 }
 function carryNoteHtml(){
   if(!carryInfo.added && !carryInfo.leftBehind) return '';
@@ -1902,6 +1977,12 @@ function render(){
     cn.outerHTML = html || '<div id="carryNote" style="display:none"></div>';
     const x=document.getElementById('carryNoteX');
     if(x) x.onclick=()=>{ carryNoteHidden=true; render(); };
+  }
+  const pi=$('#planImport');
+  if(pi){
+    pi.innerHTML=planImportHtml();
+    const b=$('#planImportBtn'); if(b) b.onclick=importDecPlans;
+    const x=$('#planImportX'); if(x) x.onclick=()=>{ localStorage.setItem('dec_import_dismissed','1'); render(); };
   }
 
   // 多选模式
