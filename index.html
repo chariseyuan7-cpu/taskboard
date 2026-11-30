@@ -52,7 +52,7 @@
   body.readonly .sub-edit, body.readonly .sub-tx,
   body.readonly .sub-due, body.readonly .sub-duebtn, body.readonly .ops, body.readonly .add-toggle,
   body.readonly .add-row, body.readonly .title, body.readonly #addTaskBtn, body.readonly #multiBtn,
-  body.readonly #undoBtn, body.readonly #resetBtn, body.readonly #importReviewBtn,
+  body.readonly #undoBtn, body.readonly #tmplBtn, body.readonly #importReviewBtn,
   body.readonly #kbAddBtn, body.readonly .kb-top .ops, body.readonly .tpl-top .ops,
   body.readonly #tplAdd, body.readonly #addPlanBtn, body.readonly .me-input, body.readonly .me-tags,
   body.readonly .me-dates, body.readonly #memoAdd, body.readonly #memoClose, body.readonly #rangeApply,
@@ -299,6 +299,14 @@
   .plan-import-note .pi-tx{flex:1; min-width:220px}
   .plan-import-note b{color:var(--accent)}
   .plan-import-note .pi-x{border:none; background:none; color:var(--muted); cursor:pointer; font-size:14px}
+  .tmpl-menu{position:relative}
+  .tmpl-pop{position:absolute; right:0; top:38px; z-index:30; min-width:190px;
+    background:var(--surface); border:1px solid var(--border); border-radius:10px;
+    box-shadow:0 12px 30px rgba(15,23,42,.16); padding:6px; display:flex; flex-direction:column; gap:2px}
+  .tmpl-pop button{border:none; background:transparent; text-align:left; font:inherit; font-size:12.5px;
+    color:var(--fg); padding:8px 10px; border-radius:7px; cursor:pointer}
+  .tmpl-pop button:hover{background:var(--surface2)}
+  .tmpl-pop button.danger{color:var(--bad)}
   .subtask{margin-top:9px; padding:10px; background:rgba(47,61,85,.05); border-radius:9px;
     display:flex; flex-direction:column; gap:8px}
   .sub-head{display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--muted)}
@@ -988,7 +996,14 @@
     <button class="btn" id="undoBtn" title="撤销上一步" disabled>↩ 撤销</button>
     <button class="btn" id="exportBtn">导出汇总</button>
     <button class="btn" id="importReviewBtn" title="导入复盘会后的待办">📄 导入复盘待办</button>
-    <button class="btn" id="resetBtn">重置本月</button>
+    <div class="tmpl-menu">
+      <button class="btn" id="tmplBtn" title="月度模板操作">模板 ▾</button>
+      <div class="tmpl-pop" id="tmplPop" style="display:none">
+        <button data-tmpl="apply">套用 21 项例行模板</button>
+        <button data-tmpl="remove">移除例行模板任务</button>
+        <button data-tmpl="clear" class="danger">清空本月全部任务</button>
+      </div>
+    </div>
   </div>
 
   <div class="soon-bar" id="soonBar" style="display:none">⏰ 仅显示<b>临期任务</b>（5 天内到期或已逾期，且未完成） · <a id="soonClear">显示全部</a></div>
@@ -1522,7 +1537,7 @@ function load(y){
   const raw = localStorage.getItem(storeKey(y));
   let arr=null;
   if(raw){ try{arr=JSON.parse(raw);}catch(e){} }
-  if(!arr) arr = DEFAULT_TASKS.map(t=>({ id:uid(), ...t, done:false, subtasks:[] }));
+  if(!arr) arr = [];   // 新月份默认空白；需要例行清单时点「套用模板」
   return arr.map(t=>({ ...t, subtasks: Array.isArray(t.subtasks)? t.subtasks.map(s=>({...s, due:s.due||''})) : [], status: t.done? '已完成' : (t.status || '未开始') }));
 }
 function save(){localStorage.setItem(storeKey(ym), JSON.stringify(data)); scheduleSync('tasks');}
@@ -1531,7 +1546,17 @@ function undo(){
   if(!history.length){ toast('没有可撤回的操作'); return; }
   data = JSON.parse(history.pop()); save(); render(); toast('已撤回上一步');
 }
-function resetMonth(){ pushHistory(); data = DEFAULT_TASKS.map(t=>({ id:uid(), ...t, done:false, status:'未开始', subtasks:[] })); save(); render(); toast('已重置为本月默认模板');}
+function resetMonth(){ pushHistory(); data = DEFAULT_TASKS.map(t=>({ id:uid(), ...t, done:false, status:'未开始', subtasks:[] })); save(); render(); toast('已套用 21 项月度例行模板');}
+function clearMonth(){ pushHistory(); data=[]; selected.clear(); save(); render(); toast('已清空本月任务'); }
+function removeTemplateTasks(){
+  const titles=new Set(DEFAULT_TASKS.map(t=>t.title));
+  const before=data.length;
+  pushHistory();
+  data=data.filter(t=>!titles.has(t.title) || t.sourceId);
+  const removed=before-data.length;
+  selected.clear(); save(); render();
+  toast(removed? `已移除 ${removed} 项例行模板任务` : '本月没有例行模板任务');
+}
 
 /* ---------- 月度归属 & 跨月 DDL 结转 ----------
    规则：任务归属创建它的那个月；只有「未完成 + DDL（含子任务 DDL）落到本月」的任务
@@ -2304,7 +2329,19 @@ function bind(){
   $('#tfClear').onclick=()=>{ taskSearch=''; statusFilter='全部'; priFilter='全部'; doneFilter='all'; soonFilter=false; render(); };
   $('#exportBtn').onclick=exportSummary;
   $('#importReviewBtn').onclick=importReviewTodos;
-  $('#resetBtn').onclick=()=>{ if(confirm('确定要重置本月任务吗？当前进度与自建任务会被清除。')) resetMonth(); };
+  const tmplBtn=$('#tmplBtn'), tmplPop=$('#tmplPop');
+  if(tmplBtn && tmplPop){
+    tmplBtn.onclick=e=>{ e.stopPropagation(); tmplPop.style.display = tmplPop.style.display==='none'? 'flex':'none'; };
+    tmplPop.addEventListener('click',e=>{
+      const b=e.target.closest('[data-tmpl]'); if(!b) return;
+      tmplPop.style.display='none';
+      const act=b.dataset.tmpl;
+      if(act==='apply'){ if(confirm('套用 21 项月度例行模板？当前任务会被替换。')) resetMonth(); }
+      else if(act==='remove'){ if(confirm('移除本月中 21 项例行模板任务？（自建任务和导入的计划会保留）')) removeTemplateTasks(); }
+      else if(act==='clear'){ if(confirm('确定清空本月的全部任务吗？（云端也会同步删除）')) clearMonth(); }
+    });
+    document.addEventListener('click',()=>{ if(tmplPop) tmplPop.style.display='none'; });
+  }
   $('#multiBtn').onclick=()=>{ multiMode=!multiMode; selected.clear(); render();
     toast(multiMode? '已进入多选模式：勾选任务后可在底部批量操作' : '已退出多选'); };
 
