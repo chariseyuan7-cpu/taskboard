@@ -1521,6 +1521,28 @@ const HOLIDAYS_2026 = {
     '2026-05-09':'调班·上班','2026-09-20':'调班·上班','2026-10-10':'调班·上班',
   },
 };
+// 2027 年国务院办公厅通知（2026-11-05 发布）
+const HOLIDAYS_2027 = {
+  holidays:{
+    '2027-01-01':'元旦','2027-01-02':'元旦','2027-01-03':'元旦',
+    '2027-02-05':'春节','2027-02-06':'春节','2027-02-07':'春节','2027-02-08':'春节','2027-02-09':'春节',
+    '2027-02-10':'春节','2027-02-11':'春节','2027-02-12':'春节','2027-02-13':'春节',
+    '2027-04-03':'清明','2027-04-04':'清明','2027-04-05':'清明',
+    '2027-05-01':'劳动节','2027-05-02':'劳动节','2027-05-03':'劳动节','2027-05-04':'劳动节','2027-05-05':'劳动节',
+    '2027-06-09':'端午',
+    '2027-09-15':'中秋',
+    '2027-10-01':'国庆','2027-10-02':'国庆','2027-10-03':'国庆','2027-10-04':'国庆','2027-10-05':'国庆','2027-10-06':'国庆','2027-10-07':'国庆',
+  },
+  workdays:{
+    '2027-01-31':'调班·上班','2027-02-14':'调班·上班',
+    '2027-05-08':'调班·上班',
+    '2027-09-26':'调班·上班','2027-10-09':'调班·上班',
+  },
+};
+const ALL_HOLIDAYS = { '2026': HOLIDAYS_2026, '2027': HOLIDAYS_2027 };
+function holidayBook(ds){ return ALL_HOLIDAYS[String(ds||'').slice(0,4)] || {holidays:{},workdays:{}}; }
+function holidayOf(ds){ return holidayBook(ds).holidays[ds] || null; }
+function workdayOf(ds){ return holidayBook(ds).workdays[ds] || null; }
 // ---------- Supabase 云端配置（把下面两处改成你自己的项目值） ----------
 const SUPABASE_URL = "https://vttxciehogbcirxpthjv.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_b06MFFvocGM245KI3CFpEQ_S9Aneu4m";
@@ -4176,7 +4198,7 @@ function renderDay(){
   const d=new Date(ds+'T00:00:00');
   const names=['日','一','二','三','四','五','六'];
   const isToday = ds===fmtDate(new Date());
-  const hol=HOLIDAYS_2026.holidays[ds]; const wk=HOLIDAYS_2026.workdays[ds]; const mkts=mktOn(ds);
+  const hol=holidayOf(ds); const wk=workdayOf(ds); const mkts=mktOn(ds);
   const pl = visiblePlans(ds);
   const timed = pl.filter(p=>p.st).slice().sort((a,b)=>a.st.localeCompare(b.st));
   const untimed = pl.filter(p=>!p.st);
@@ -4305,7 +4327,7 @@ function renderMonthGrid(){
       const st=DDL_STYLE;
       return `<span class="cmemo ${it.done?'done':''}" data-kind="task" data-id="${it.id}" title="点击修改内容" style="background:${st.bg};color:${st.fg};font-weight:700">📋 ${escapeHtml(it.text)}</span>`;
     }).join('') + (overflow>0? `<span class="cmemo" style="background:rgba(128,145,172,.18);color:#8091ac">+${overflow}</span>`:'');
-    const hol=HOLIDAYS_2026.holidays[ds]; const wk=HOLIDAYS_2026.workdays[ds];
+    const hol=holidayOf(ds); const wk=workdayOf(ds);
     const mkts=mktOn(ds);
     let flag = hol? `<span class="cal-flag hol" title="公共假期">休·${hol}</span>` : wk? `<span class="cal-flag wk" title="调休上班">调班·上班</span>` : '';
     if(mkts.length) flag += mkts.map(n=>`<span class="cal-flag mkt" title="营销节点">🎯 ${escapeHtml(n.name)}</span>`).join('');
@@ -4322,7 +4344,7 @@ function renderWeek(){
   let html='';
   for(let i=0;i<7;i++){
     const d=new Date(w0); d.setDate(d.getDate()+i); const ds=fmtDate(d);
-    const hol=HOLIDAYS_2026.holidays[ds]; const wk=HOLIDAYS_2026.workdays[ds];
+    const hol=holidayOf(ds); const wk=workdayOf(ds);
     const today=ds===todayStr;
     const subs=subItemsOn(ds);
     const items=[...visiblePlans(ds).map(p=>({kind:'plan', id:p.id, tag:p.tag, text:p.text, done:!!p.done, key:!!p.key, tm:planTm(p)})), ...taskInRange(ds,ds).map(t=>({kind:'task', id:t.id, pri:t.priority, done:isDone(t), text:t.title})), ...subs.map(s=>({kind:'sub', id:s.id, pri:s.pri, done:s.done, text:s.text}))];
@@ -4451,8 +4473,8 @@ function renderPlanList(){
   const day = planStart;
   const pl = day ? visiblePlans(day).slice().sort((a,b)=>(a.st||'99:99').localeCompare(b.st||'99:99')) : [];
   const tk = day ? taskInRange(day, day) : [];
-  const hol = day ? HOLIDAYS_2026.holidays[day] : null;
-  const wk = day ? HOLIDAYS_2026.workdays[day] : null;
+  const hol = day ? holidayOf(day) : null;
+  const wk = day ? workdayOf(day) : null;
   const sl = day ? subItemsOn(day) : [];
   let html = '';
   if(planSchemaLimited) html += schemaFixNotice();
