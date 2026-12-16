@@ -1670,6 +1670,33 @@ function importDecPlans(){
   save(); render();
   toast(`已导入 ${added} 项到 2026 年 12 月看板 ✓`);
 }
+// 合并同一 sourceId 的重复任务（保留进度最多的那条）
+function dedupeTasksBySource(arr){
+  const score=t=>(t.done?1000:0)+((t.subtasks||[]).filter(s=>s.done).length*10)+((t.status&&t.status!=='未开始')?5:0);
+  const keep=new Map();
+  arr.forEach(t=>{
+    if(!t.sourceId) return;
+    const k=String(t.sourceId), cur=keep.get(k);
+    if(!cur || score(t)>score(cur)) keep.set(k,t);
+  });
+  const seen=new Set(); const out=[];
+  arr.forEach(t=>{
+    if(!t.sourceId){ out.push(t); return; }
+    const k=String(t.sourceId);
+    if(seen.has(k)) return;
+    seen.add(k); out.push(keep.get(k));
+  });
+  return out;
+}
+function dedupeCurrentMonth(){
+  if(!data.length) return false;
+  const before=data.length;
+  const after=dedupeTasksBySource(data);
+  if(after.length===before) return false;
+  data=after; save(); render();
+  toast(`已自动合并 ${before-after.length} 条重复任务`);
+  return true;
+}
 // 首次加载自动导入一次（幂等，不会重复）
 function autoImportDecPlans(){
   const target='2026-12';
@@ -1815,7 +1842,7 @@ async function syncKb(){
   }catch(e){ return false; }
 }
 async function initCloud(){
-  if(!sb || cloudOff){ setBadge('off'); autoImportDecPlans(); return; }
+  if(!sb || cloudOff){ setBadge('off'); dedupeCurrentMonth(); autoImportDecPlans(); return; }
   setBadge('load');
   try{
     const [tr, tp] = await Promise.all([ sb.from('tasks').select('*'), sb.from('templates').select('*') ]);
@@ -1922,6 +1949,7 @@ async function initCloud(){
       if(!plist.length) syncPlans();
       if(!kbs.length) syncKb();
     }
+    dedupeCurrentMonth();   // 合并重复的导入任务（之前自动导入可能产生多份）
     autoImportDecPlans();   // 云端数据就绪后再导入，避免被覆盖
     setBadge('ok');
   }catch(e){ setBadge('off'); autoImportDecPlans(); }
@@ -2347,8 +2375,8 @@ function subtaskEditor(t){
 function bind(){
   $('#prevMonth').onclick=()=>{shiftMonth(-1);};
   $('#nextMonth').onclick=()=>{shiftMonth(1);};
-  $('#goToday').onclick=()=>{ym=new Date().toISOString().slice(0,7); history=[]; data=load(ym); taskKnown[ym]=new Set(data.map(t=>String(t.id))); carryNoteHidden=false; if(carryOverInto(ym)) save(); ensureVisibleCats(); render();};
-  $('#monthPick').onchange=e=>{ym=e.target.value; history=[]; data=load(ym); taskKnown[ym]=new Set(data.map(t=>String(t.id))); carryNoteHidden=false; if(carryOverInto(ym)) save(); ensureVisibleCats(); render();};
+  $('#goToday').onclick=()=>{ym=new Date().toISOString().slice(0,7); history=[]; data=load(ym); taskKnown[ym]=new Set(data.map(t=>String(t.id))); carryNoteHidden=false; if(carryOverInto(ym)) save(); dedupeCurrentMonth(); ensureVisibleCats(); render();};
+  $('#monthPick').onchange=e=>{ym=e.target.value; history=[]; data=load(ym); taskKnown[ym]=new Set(data.map(t=>String(t.id))); carryNoteHidden=false; if(carryOverInto(ym)) save(); dedupeCurrentMonth(); ensureVisibleCats(); render();};
   $('#hideDone').onchange=e=>{hideDone=e.target.checked; render();};
   $('#undoBtn').onclick=undo;
   $('#taskSearch').oninput=e=>{ taskSearch=e.target.value; render(); };
@@ -2528,6 +2556,7 @@ function shiftMonth(n){
   ym=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
   history=[]; data=load(ym); taskKnown[ym]=new Set(data.map(t=>String(t.id)));
   carryNoteHidden=false; if(carryOverInto(ym)) save();
+  dedupeCurrentMonth();
   ensureVisibleCats(); render();
 }
 // 切到新月份时，如果当前展开的分类里没有任务，就把「有任务的分类」自动展开，
