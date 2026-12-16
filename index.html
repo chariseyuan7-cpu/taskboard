@@ -790,6 +790,11 @@
   .mkt-form{display:flex; gap:8px; flex-wrap:wrap; margin-left:auto}
   .mkt-form input{font:inherit; border:1px solid var(--border); border-radius:9px; padding:7px 10px;
     background:#fff; color:var(--fg)}
+  .mkt-import{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px;
+    font-size:12.5px; color:var(--muted); background:rgba(255,122,89,.08);
+    border:1px dashed rgba(255,122,89,.4); border-radius:10px; padding:8px 12px}
+  .mkt-import b{color:var(--accent)}
+  .mkt-import:empty{display:none}
   .mkt-form label{font-size:12.5px; color:var(--muted)}
   .mkt-form input:focus{outline:2px solid var(--accent)}
   .mkt-list{display:flex; flex-wrap:wrap; gap:8px}
@@ -1162,6 +1167,7 @@
           </div>
         </div>
         <div class="mkt-list" id="mktList"></div>
+        <div class="mkt-import" id="mktImport"></div>
       </div>
     </section>
   </section><!-- /view-cal -->
@@ -4132,6 +4138,44 @@ function renderMkt(){
   const list=[...mktNodes].sort((a,b)=> a.start<b.start?-1:a.start>b.start?1:0);
   $('#mktList').innerHTML = list.length? list.map(n=>`<span class="mkt-pill">🎯 ${escapeHtml(n.name)} · ${n.start===n.end? n.start : n.start+' ~ '+n.end}<button data-mkt="${n.id}" title="删除节点">✕</button></span>`).join('')
     : `<span class="memo-empty">还没有营销节点：选好起止日期 + 填名称，点「添加节点」。</span>`;
+  const box=$('#mktImport'); if(box){
+    const have=new Set(mktNodes.map(n=>n.name+'|'+n.start));
+    const left=MKT_2027.filter(n=>!have.has(n.name+'|'+n.start));
+    box.innerHTML = left.length
+      ? `<span>📥 2027 运营规划里整理出 <b>${left.length}</b> 个大型节日节点，可一键加进日历营销节点。</span><button class="btn" id="mktImportBtn">导入 2027 节日节点</button>`
+      : '';
+    const b=$('#mktImportBtn'); if(b) b.onclick=importMkt2027;
+  }
+}
+// 2027 年运营规划（小语种用户部活动组&社媒组）里的大型节日节点
+const MKT_2027=[
+  {name:'情人节', start:'2026-12-29', end:'2027-02-15'},
+  {name:'母亲节（挪威）', start:'2027-01-05', end:'2027-02-15'},
+  {name:'祖母节（法国）', start:'2027-01-28', end:'2027-03-08'},
+  {name:'复活节', start:'2027-02-01', end:'2027-03-29'},
+  {name:'父亲节（西/意）', start:'2027-02-15', end:'2027-03-20'},
+  {name:'母亲节（德法西意荷瑞芬波）', start:'2027-03-04', end:'2027-05-31'},
+  {name:'父亲节（德国）', start:'2027-03-17', end:'2027-05-10'},
+  {name:'父亲节（法/荷/波）', start:'2027-04-29', end:'2027-06-24'},
+  {name:'毕业季', start:'2027-05-01', end:'2027-07-31'},
+  {name:'婚礼季', start:'2027-06-01', end:'2027-08-31'},
+  {name:'夏季大促（北半球夏季）', start:'2027-06-14', end:'2027-08-31'},
+  {name:'返校季', start:'2027-07-20', end:'2027-09-30'},
+  {name:'圣诞活动', start:'2027-09-15', end:'2027-12-25'},
+  {name:'父亲节（挪/瑞/芬）', start:'2027-09-30', end:'2027-11-15'},
+  {name:'圣尼古拉节', start:'2027-11-02', end:'2027-12-07'},
+  {name:'黑五', start:'2027-11-10', end:'2027-12-02'},
+  {name:'主显节/三王节', start:'2027-11-25', end:'2028-01-07'}
+];
+function importMkt2027(){
+  const have=new Set(mktNodes.map(n=>n.name+'|'+n.start));
+  let added=0;
+  MKT_2027.forEach(n=>{
+    if(have.has(n.name+'|'+n.start)) return;
+    mktNodes.push({id:uid(), name:n.name, start:n.start, end:n.end}); added++;
+  });
+  saveMkt(); renderMkt(); renderCalendar();
+  toast(added? `已添加 ${added} 个 2027 营销节点 ✓` : '这些 2027 节点已经都在了');
 }
 function addMkt(){
   let s=$('#mktStart').value, e=$('#mktEnd').value; const n=$('#mktName').value.trim();
