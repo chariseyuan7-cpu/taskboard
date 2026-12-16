@@ -1670,19 +1670,24 @@ function importDecPlans(){
   save(); render();
   toast(`已导入 ${added} 项到 2026 年 12 月看板 ✓`);
 }
-// 合并同一 sourceId 的重复任务（保留进度最多的那条）
+// 合并重复任务：同标题（或同 sourceId）只保留一条，优先保留进度最多的那条
+// 注意：sourceId 不会存进云端，所以必须按标题兜底，否则刷新后认不出重复
 function dedupeTasksBySource(arr){
   const score=t=>(t.done?1000:0)+((t.subtasks||[]).filter(s=>s.done).length*10)+((t.status&&t.status!=='未开始')?5:0);
+  const keyOf=t=>{
+    const title=String(t.title||'').trim();
+    return title? ('t:'+title) : (t.sourceId? ('s:'+t.sourceId) : '');
+  };
   const keep=new Map();
   arr.forEach(t=>{
-    if(!t.sourceId) return;
-    const k=String(t.sourceId), cur=keep.get(k);
+    const k=keyOf(t); if(!k) return;
+    const cur=keep.get(k);
     if(!cur || score(t)>score(cur)) keep.set(k,t);
   });
   const seen=new Set(); const out=[];
   arr.forEach(t=>{
-    if(!t.sourceId){ out.push(t); return; }
-    const k=String(t.sourceId);
+    const k=keyOf(t);
+    if(!k){ out.push(t); return; }
     if(seen.has(k)) return;
     seen.add(k); out.push(keep.get(k));
   });
@@ -1702,24 +1707,27 @@ function autoImportDecPlans(){
   const target='2026-12';
   const arr=(ym===target)? data.slice() : load(target);
   const have=new Set(arr.map(t=>t.sourceId).filter(Boolean));
-  const allIn=DEC_PLAN_IMPORT.every(p=>have.has(p.sourceId));
+  const titles=new Set(arr.map(t=>String(t.title||'').trim()).filter(Boolean));
+  const has=p=>have.has(p.sourceId) || titles.has(String(p.title||'').trim());
+  const allIn=DEC_PLAN_IMPORT.every(has);
   if(allIn){ localStorage.setItem('dec_auto_imported','1'); return; }
   // 已经导入过（用户可能手动删了几条）→ 不再自动补回
-  if(localStorage.getItem('dec_auto_imported')==='1' && have.size>0) return;
+  if(localStorage.getItem('dec_auto_imported')==='1' && (have.size>0 || titles.size>0)) return;
   const added=[];
   DEC_PLAN_IMPORT.forEach(p=>{
-    if(have.has(p.sourceId)) return;
+    if(has(p)) return;
     const t={id:uid(), sourceId:p.sourceId, cat:p.cat, title:p.title, priority:p.priority,
       due:p.due||'', done:false, status:'未开始',
       subtasks:(p.subtasks||[]).map(s=>({id:uid(), text:s, done:false, due:''}))};
     arr.push(t); added.push(t);
   });
   if(!added.length){ localStorage.setItem('dec_auto_imported','1'); return; }
+  const merged=dedupeTasksBySource(arr);
   if(ym===target){
-    data=arr; taskKnown[target]=new Set(arr.map(t=>String(t.id)));
+    data=merged; taskKnown[target]=new Set(merged.map(t=>String(t.id)));
     ensureVisibleCats(); save(); render();
   }else{
-    localStorage.setItem(storeKey(target), JSON.stringify(arr));
+    localStorage.setItem(storeKey(target), JSON.stringify(merged));
     added.forEach(t=>pushTaskToCloud(t, target));
     render();   // 刷新导入提示（此时已全部导入，提示会消失）
   }
