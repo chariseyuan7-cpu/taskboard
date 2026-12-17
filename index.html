@@ -1004,8 +1004,7 @@
     <div class="tmpl-menu">
       <button class="btn" id="tmplBtn" title="月度模板操作">模板 ▾</button>
       <div class="tmpl-pop" id="tmplPop" style="display:none">
-        <button data-tmpl="apply">套用 21 项例行模板</button>
-        <button data-tmpl="remove">移除例行模板任务</button>
+        <button data-tmpl="remove">移除预设模板任务</button>
         <button data-tmpl="clear" class="danger">清空本月全部任务</button>
       </div>
     </div>
@@ -1574,16 +1573,51 @@ function undo(){
   if(!history.length){ toast('没有可撤回的操作'); return; }
   data = JSON.parse(history.pop()); save(); render(); toast('已撤回上一步');
 }
-function resetMonth(){ pushHistory(); data = DEFAULT_TASKS.map(t=>({ id:uid(), ...t, done:false, status:'未开始', subtasks:[] })); save(); render(); toast('已套用 21 项月度例行模板');}
 function clearMonth(){ pushHistory(); data=[]; selected.clear(); save(); render(); toast('已清空本月任务'); }
+const TEMPLATE_TITLES=new Set(DEFAULT_TASKS.map(t=>t.title));
+function isTemplateTask(t){ return !!t && !t.sourceId && TEMPLATE_TITLES.has(String(t.title||'').trim()); }
 function removeTemplateTasks(){
-  const titles=new Set(DEFAULT_TASKS.map(t=>t.title));
   const before=data.length;
   pushHistory();
-  data=data.filter(t=>!titles.has(t.title) || t.sourceId);
+  data=data.filter(t=>!isTemplateTask(t));
   const removed=before-data.length;
   selected.clear(); save(); render();
-  toast(removed? `已移除 ${removed} 项例行模板任务` : '本月没有例行模板任务');
+  toast(removed? `已移除 ${removed} 项预设模板任务` : '本月没有预设模板任务');
+}
+// 一次性清理：把所有月份里由「预设模板」生成的 21 条任务都删掉（本机 + 云端）
+async function purgeTemplateTasks(cloudTasks){
+  if(localStorage.getItem('tpl_purged_v2')==='1') return 0;
+  const months=allMonthsTasks();
+  const ids=new Set(); let removed=0;
+  Object.keys(months).forEach(m=>{
+    const arr=months[m]||[];
+    const keep=arr.filter(t=>{ if(isTemplateTask(t)){ removed++; ids.add(String(t.id)); return false; } return true; });
+    if(keep.length!==arr.length){
+      localStorage.setItem(storeKey(m), JSON.stringify(keep));
+      if(m===ym) data=keep;
+    }
+  });
+  // 当前月可能只在内存/云端（localStorage 已是最新），单独再筛一次
+  const before=data.length;
+  data=data.filter(t=>{ if(isTemplateTask(t)){ removed++; ids.add(String(t.id)); return false; } return true; });
+  if(data.length!==before) localStorage.setItem(storeKey(ym), JSON.stringify(data));
+  // 云端其它月份的同名模板任务也一并清理
+  if(Array.isArray(cloudTasks)){
+    cloudTasks.forEach(t=>{
+      const m=String(t.month||'');
+      if(!/^\d{4}-\d{2}$/.test(m)) return;
+      if(TEMPLATE_TITLES.has(String(t.title||'').trim())) ids.add(String(t.id));
+    });
+  }
+  if(sb && !cloudOff && ids.length){
+    const all=[...ids];
+    for(let i=0;i<all.length;i+=80){
+      try{ await sb.from('tasks').delete().in('id', all.slice(i,i+80)); }catch(e){}
+    }
+  }
+  localStorage.setItem('tpl_purged_v2','1');
+  if(removed || ids.size){ render(); if(currentView==='cal') renderCalendar(); toast(`已删除 ${Math.max(removed, ids.size)} 条预设模板任务`); }
+  return removed;
 }
 
 /* ---------- 月度归属 & 跨月 DDL 结转 ----------
@@ -1850,7 +1884,7 @@ async function syncKb(){
   }catch(e){ return false; }
 }
 async function initCloud(){
-  if(!sb || cloudOff){ setBadge('off'); dedupeCurrentMonth(); autoImportDecPlans(); return; }
+  if(!sb || cloudOff){ setBadge('off'); dedupeCurrentMonth(); autoImportDecPlans(); purgeTemplateTasks(); return; }
   setBadge('load');
   try{
     const [tr, tp] = await Promise.all([ sb.from('tasks').select('*'), sb.from('templates').select('*') ]);
@@ -1959,6 +1993,7 @@ async function initCloud(){
     }
     dedupeCurrentMonth();   // 合并重复的导入任务（之前自动导入可能产生多份）
     autoImportDecPlans();   // 云端数据就绪后再导入，避免被覆盖
+    purgeTemplateTasks(tasks);   // 清掉历史遗留的 21 条预设模板任务（本机 + 云端各月）
     setBadge('ok');
   }catch(e){ setBadge('off'); autoImportDecPlans(); }
 }
@@ -2400,8 +2435,7 @@ function bind(){
       const b=e.target.closest('[data-tmpl]'); if(!b) return;
       tmplPop.style.display='none';
       const act=b.dataset.tmpl;
-      if(act==='apply'){ if(confirm('套用 21 项月度例行模板？当前任务会被替换。')) resetMonth(); }
-      else if(act==='remove'){ if(confirm('移除本月中 21 项例行模板任务？（自建任务和导入的计划会保留）')) removeTemplateTasks(); }
+      if(act==='remove'){ if(confirm('移除本月的预设模板任务？（自建任务和导入的计划会保留）')) removeTemplateTasks(); }
       else if(act==='clear'){ if(confirm('确定清空本月的全部任务吗？（云端也会同步删除）')) clearMonth(); }
     });
     document.addEventListener('click',()=>{ if(tmplPop) tmplPop.style.display='none'; });
